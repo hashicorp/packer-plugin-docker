@@ -452,6 +452,71 @@ build {
 }
 ```
 
+## Using a remote Docker daemon
+
+By default the builder uses the Docker daemon of the machine running Packer.
+Set `docker_host` to run the container on another daemon instead, for example
+a Windows Docker host, while Packer and its provisioners keep running locally.
+This is useful when a provisioner only runs on Linux or WSL, like Ansible, but
+the image has to be built on a Windows kernel.
+
+`docker_host` accepts the same addresses as the `DOCKER_HOST` environment
+variable (`tcp://`, `ssh://`, `unix://`, `npipe://`). Use `docker_tls_verify`
+and `docker_cert_path` for a TLS protected `tcp://` endpoint.
+
+With a remote daemon the local temporary directory is not bind-mounted into
+the container. Linux containers keep using `docker cp`; Windows containers
+stream files through `docker exec` and PowerShell. Keep in mind that
+`volumes` refer to paths on the Docker host.
+
+Provisioners that connect to the machine on their own, like Ansible over
+WinRM, cannot reach the container through the Docker API. Use the `ssh` or
+`winrm` communicator with `expose_communicator = true`: the communicator port
+of the container is published on the Docker host, and the communicator (and
+the `Host` / `Port` given to provisioners) points at that host. Additional
+ports can be published with `publish_ports`. The image must run an SSH or
+WinRM server that listens on the communicator port, which `run_command` can
+start.
+
+**HCL2**
+
+```hcl
+source "docker" "windows" {
+  image             = "example.com/windows/servercore-winrm:ltsc2022"
+  windows_container = true
+  commit            = true
+
+  docker_host       = "tcp://windows-docker-host:2376"
+  docker_tls_verify = true
+  docker_cert_path  = "/home/packer/.docker/windows-docker-host"
+
+  communicator        = "winrm"
+  winrm_username      = "packer"
+  winrm_password      = "S3cr3t!"
+  expose_communicator = true
+}
+
+build {
+  sources = ["source.docker.windows"]
+
+  provisioner "ansible" {
+    playbook_file = "./playbook.yml"
+    use_proxy     = false
+    extra_arguments = [
+      "-e", "ansible_connection=winrm",
+      "-e", "ansible_winrm_transport=basic",
+      "-e", "ansible_winrm_server_cert_validation=ignore",
+    ]
+  }
+}
+```
+
+~> **Note:** `docker_host` only applies to this builder. The Docker
+post-processors (`docker-tag`, `docker-push`, ...) use the daemon from Packer's
+environment, so export `DOCKER_HOST` (and `DOCKER_TLS_VERIFY` /
+`DOCKER_CERT_PATH`) for the Packer run if they have to work with the image
+committed on the remote daemon.
+
 ## Amazon ECR Container Registry
 
 Packer can tag and push images for use in [Amazon ECR Container

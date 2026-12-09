@@ -110,6 +110,12 @@ type FlatConfig struct {
 	CapAdd                    []string                       `mapstructure:"cap_add" required:"false" cty:"cap_add" hcl:"cap_add"`
 	CapDrop                   []string                       `mapstructure:"cap_drop" required:"false" cty:"cap_drop" hcl:"cap_drop"`
 	Executable                *string                        `mapstructure:"docker_path" cty:"docker_path" hcl:"docker_path"`
+	DockerHost                *string                        `mapstructure:"docker_host" required:"false" cty:"docker_host" hcl:"docker_host"`
+	DockerTLSVerify           *bool                          `mapstructure:"docker_tls_verify" required:"false" cty:"docker_tls_verify" hcl:"docker_tls_verify"`
+	DockerCertPath            *string                        `mapstructure:"docker_cert_path" required:"false" cty:"docker_cert_path" hcl:"docker_cert_path"`
+	PublishPorts              []string                       `mapstructure:"publish_ports" required:"false" cty:"publish_ports" hcl:"publish_ports"`
+	ExposeCommunicator        *bool                          `mapstructure:"expose_communicator" required:"false" cty:"expose_communicator" hcl:"expose_communicator"`
+	ExposedCommunicatorPort   *int                           `mapstructure:"exposed_communicator_port" required:"false" cty:"exposed_communicator_port" hcl:"exposed_communicator_port"`
 	ExecUser                  *string                        `mapstructure:"exec_user" required:"false" cty:"exec_user" hcl:"exec_user"`
 	ExportPath                *string                        `mapstructure:"export_path" required:"true" cty:"export_path" hcl:"export_path"`
 	Image                     *string                        `mapstructure:"image" required:"false" cty:"image" hcl:"image"`
@@ -217,6 +223,12 @@ func (*FlatConfig) HCL2Spec() map[string]hcldec.Spec {
 		"cap_add":                      &hcldec.AttrSpec{Name: "cap_add", Type: cty.List(cty.String), Required: false},
 		"cap_drop":                     &hcldec.AttrSpec{Name: "cap_drop", Type: cty.List(cty.String), Required: false},
 		"docker_path":                  &hcldec.AttrSpec{Name: "docker_path", Type: cty.String, Required: false},
+		"docker_host":                  &hcldec.AttrSpec{Name: "docker_host", Type: cty.String, Required: false},
+		"docker_tls_verify":            &hcldec.AttrSpec{Name: "docker_tls_verify", Type: cty.Bool, Required: false},
+		"docker_cert_path":             &hcldec.AttrSpec{Name: "docker_cert_path", Type: cty.String, Required: false},
+		"publish_ports":                &hcldec.AttrSpec{Name: "publish_ports", Type: cty.List(cty.String), Required: false},
+		"expose_communicator":          &hcldec.AttrSpec{Name: "expose_communicator", Type: cty.Bool, Required: false},
+		"exposed_communicator_port":    &hcldec.AttrSpec{Name: "exposed_communicator_port", Type: cty.Number, Required: false},
 		"exec_user":                    &hcldec.AttrSpec{Name: "exec_user", Type: cty.String, Required: false},
 		"export_path":                  &hcldec.AttrSpec{Name: "export_path", Type: cty.String, Required: false},
 		"image":                        &hcldec.AttrSpec{Name: "image", Type: cty.String, Required: false},

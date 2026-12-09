@@ -22,7 +22,9 @@ import (
 // This communicator works around that limitation by reusing all possible
 // methods and fields of the normal Docker Communicator, but we overwrite the
 // Upload, Download, and UploadDir methods to utilize a mounted directory and
-// native powershell commands rather than relying on docker cp.
+// native powershell commands rather than relying on docker cp. With a remote
+// Docker daemon there is no shared directory, so files are streamed through
+// docker exec instead (see windows_container_remote.go).
 
 type WindowsContainerCommunicator struct {
 	Communicator
@@ -30,6 +32,10 @@ type WindowsContainerCommunicator struct {
 
 // Upload uses docker exec to copy the file from the host to the container
 func (c *WindowsContainerCommunicator) Upload(dst string, src io.Reader, fi *os.FileInfo) error {
+	if c.Config != nil && c.Config.isRemote() {
+		return c.remoteUpload(dst, src)
+	}
+
 	// Create a temporary file to store the upload
 	tempfile, err := ioutil.TempFile(c.HostDir, "upload")
 	if err != nil {
@@ -69,6 +75,10 @@ func (c *WindowsContainerCommunicator) Upload(dst string, src io.Reader, fi *os.
 }
 
 func (c *WindowsContainerCommunicator) UploadDir(dst string, src string, exclude []string) error {
+	if c.Config != nil && c.Config.isRemote() {
+		return c.remoteUploadDir(dst, src)
+	}
+
 	// Create the temporary directory that will store the contents of "src"
 	// for copying into the container.
 	td, err := ioutil.TempDir(c.HostDir, "dirupload")
@@ -157,6 +167,10 @@ func (c *WindowsContainerCommunicator) UploadDir(dst string, src string, exclude
 // Download pulls a file out of a container using `docker cp`. We have a source
 // path and want to write to an io.Writer
 func (c *WindowsContainerCommunicator) Download(src string, dst io.Writer) error {
+	if c.Config != nil && c.Config.isRemote() {
+		return c.remoteDownload(src, dst)
+	}
+
 	log.Printf("Downloading file from container: %s:%s", c.ContainerID, src)
 	// Copy file onto temp file on mounted volume inside container
 	var stdout, stderr bytes.Buffer

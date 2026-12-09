@@ -34,7 +34,7 @@ func (s *StepConnectDocker) Run(ctx context.Context, state multistep.StateBag) m
 		return multistep.ActionHalt
 	}
 
-	containerUser, err := getContainerUser(config.Executable, containerId)
+	containerUser, err := getContainerUser(config.Executable, config.dockerEnv(), containerId)
 	if err != nil {
 		state.Put("error", err)
 		return multistep.ActionHalt
@@ -45,6 +45,7 @@ func (s *StepConnectDocker) Run(ctx context.Context, state multistep.StateBag) m
 	if config.WindowsContainer {
 		comm := &WindowsContainerCommunicator{Communicator{
 			Executable:    config.Executable,
+			Env:           config.dockerEnv(),
 			ContainerID:   containerId,
 			HostDir:       tempDir,
 			ContainerDir:  config.ContainerDir,
@@ -59,6 +60,7 @@ func (s *StepConnectDocker) Run(ctx context.Context, state multistep.StateBag) m
 	} else {
 		comm := &Communicator{
 			Executable:    config.Executable,
+			Env:           config.dockerEnv(),
 			ContainerID:   containerId,
 			HostDir:       tempDir,
 			ContainerDir:  config.ContainerDir,
@@ -74,9 +76,8 @@ func (s *StepConnectDocker) Run(ctx context.Context, state multistep.StateBag) m
 
 func (s *StepConnectDocker) Cleanup(state multistep.StateBag) {}
 
-func getContainerUser(executable, containerId string) (string, error) {
-	inspectArgs := []string{executable, "inspect", "--format", "{{.Config.User}}", containerId}
-	stdout, err := exec.Command(inspectArgs[0], inspectArgs[1:]...).Output()
+func getContainerUser(executable string, env []string, containerId string) (string, error) {
+	stdout, err := dockerCommand(executable, env, "inspect", "--format", "{{.Config.User}}", containerId).Output()
 	if err != nil {
 		errStr := fmt.Sprintf("Failed to inspect the container: %s", err)
 		if ee, ok := err.(*exec.ExitError); ok {

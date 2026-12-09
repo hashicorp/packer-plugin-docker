@@ -30,6 +30,9 @@ type DockerDriver struct {
 	ConfigDir string
 	// The executable to run commands with.
 	Executable string
+	// Env is the environment the docker commands run with, used to point
+	// them at a (remote) Docker daemon. nil inherits Packer's environment.
+	Env []string
 
 	l sync.Mutex
 }
@@ -46,7 +49,7 @@ func (d *DockerDriver) Build(args []string) (string, error) {
 	imageIdFile.Close()
 
 	log.Printf("Building container with args: %v", args)
-	cmd := exec.Command(d.Executable, "build")
+	cmd := d.command("build")
 	cmd.Args = append(cmd.Args, "--iidfile", imageIdFilePath)
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Stdout = stdout
@@ -70,7 +73,7 @@ func (d *DockerDriver) Build(args []string) (string, error) {
 
 func (d *DockerDriver) DeleteImage(id string) error {
 	var stderr bytes.Buffer
-	cmd := exec.Command(d.Executable, "rmi", id)
+	cmd := d.command("rmi", id)
 	cmd.Stderr = &stderr
 
 	log.Printf("Deleting image: %s", id)
@@ -104,7 +107,7 @@ func (d *DockerDriver) Commit(id string, author string, changes []string, messag
 	args = append(args, id)
 
 	log.Printf("Committing container with args: %v", args)
-	cmd := exec.Command(d.Executable, args...)
+	cmd := d.command(args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
@@ -123,7 +126,7 @@ func (d *DockerDriver) Commit(id string, author string, changes []string, messag
 
 func (d *DockerDriver) Export(id string, dst io.Writer) error {
 	var stderr bytes.Buffer
-	cmd := exec.Command(d.Executable, "export", id)
+	cmd := d.command("export", id)
 	cmd.Stdout = dst
 	cmd.Stderr = &stderr
 
@@ -157,7 +160,7 @@ func (d *DockerDriver) Import(path string, changes []string, repo string, platfo
 	args = append(args, "-")
 	args = append(args, repo)
 
-	cmd := exec.Command(d.Executable, args...)
+	cmd := d.command(args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	stdin, err := cmd.StdinPipe()
@@ -194,8 +197,7 @@ func (d *DockerDriver) Import(path string, changes []string, repo string, platfo
 
 func (d *DockerDriver) IPAddress(id string) (string, error) {
 	var stderr, stdout bytes.Buffer
-	cmd := exec.Command(
-		d.Executable,
+	cmd := d.command(
 		"inspect",
 		"--format",
 		"{{ .NetworkSettings.IPAddress }}",
@@ -212,8 +214,7 @@ func (d *DockerDriver) IPAddress(id string) (string, error) {
 // Sha256 retrieves the image Id using Docker inspect.
 func (d *DockerDriver) Sha256(id string) (string, error) {
 	var stderr, stdout bytes.Buffer
-	cmd := exec.Command(
-		d.Executable,
+	cmd := d.command(
 		"inspect",
 		"--format",
 		"{{ .Id }}",
@@ -235,8 +236,7 @@ func (d *DockerDriver) Sha256(id string) (string, error) {
 // at a specific point in time.
 func (d *DockerDriver) Digest(id string) (string, error) {
 	var stderr, stdout bytes.Buffer
-	cmd := exec.Command(
-		d.Executable,
+	cmd := d.command(
 		"inspect",
 		"--format",
 		"{{ ( index .RepoDigests 0 ) }}",
@@ -252,8 +252,7 @@ func (d *DockerDriver) Digest(id string) (string, error) {
 
 func (d *DockerDriver) Cmd(id string) (string, error) {
 	var stderr, stdout bytes.Buffer
-	cmd := exec.Command(
-		d.Executable,
+	cmd := d.command(
 		"inspect",
 		"--format",
 		"{{if .Config.Cmd}} {{json .Config.Cmd}} {{else}} [\"\"] {{end}}",
@@ -269,8 +268,7 @@ func (d *DockerDriver) Cmd(id string) (string, error) {
 
 func (d *DockerDriver) Entrypoint(id string) (string, error) {
 	var stderr, stdout bytes.Buffer
-	cmd := exec.Command(
-		d.Executable,
+	cmd := d.command(
 		"inspect",
 		"--format",
 		"{{if .Config.Entrypoint}} {{json .Config.Entrypoint}} {{else}} [\"\"] {{end}}",
@@ -375,7 +373,7 @@ func (d *DockerDriver) Push(name string, platform string) error {
 
 func (d *DockerDriver) SaveImage(id string, dst io.Writer) error {
 	var stderr bytes.Buffer
-	cmd := exec.Command(d.Executable, "save", id)
+	cmd := d.command("save", id)
 	cmd.Stdout = dst
 	cmd.Stderr = &stderr
 
@@ -423,6 +421,9 @@ func (d *DockerDriver) StartContainer(config *ContainerConfig) (string, error) {
 	for _, v := range config.TmpFs {
 		args = append(args, "--tmpfs", v)
 	}
+	for _, v := range config.Publish {
+		args = append(args, "--publish", v)
+	}
 	for host, guest := range config.Volumes {
 		if strings.HasPrefix(host, "~/") {
 			homedir, _ := os.UserHomeDir()
@@ -443,7 +444,7 @@ func (d *DockerDriver) StartContainer(config *ContainerConfig) (string, error) {
 
 	// Start the container
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(d.Executable, args...)
+	cmd := d.command(args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
@@ -467,18 +468,18 @@ func (d *DockerDriver) StartContainer(config *ContainerConfig) (string, error) {
 }
 
 func (d *DockerDriver) StopContainer(id string) error {
-	if err := exec.Command(d.Executable, "stop", id).Run(); err != nil {
+	if err := d.command("stop", id).Run(); err != nil {
 		return err
 	}
 	return nil
 }
 
 func (d *DockerDriver) KillContainer(id string) error {
-	if err := exec.Command(d.Executable, "kill", id).Run(); err != nil {
+	if err := d.command("kill", id).Run(); err != nil {
 		return err
 	}
 
-	return exec.Command(d.Executable, "rm", id).Run()
+	return d.command("rm", id).Run()
 }
 
 func (d *DockerDriver) TagImage(id string, repo string, force bool) error {
@@ -515,7 +516,7 @@ func (d *DockerDriver) TagImage(id string, repo string, force bool) error {
 	args = append(args, id, repo)
 
 	var stderr bytes.Buffer
-	cmd := exec.Command(d.Executable, args...)
+	cmd := d.command(args...)
 	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
@@ -540,7 +541,7 @@ func (d *DockerDriver) Verify() error {
 }
 
 func (d *DockerDriver) Version() (*version.Version, error) {
-	output, err := exec.Command(d.Executable, "-v").Output()
+	output, err := d.command("-v").Output()
 	if err != nil {
 		return nil, err
 	}
@@ -556,7 +557,7 @@ func (d *DockerDriver) Version() (*version.Version, error) {
 }
 
 func (d *DockerDriver) newCommandWithConfig(args ...string) *exec.Cmd {
-	cmd := exec.Command(d.Executable)
+	cmd := d.command()
 
 	if d.ConfigDir != "" {
 		cmd.Args = append(cmd.Args, "--config", d.ConfigDir)
@@ -565,4 +566,9 @@ func (d *DockerDriver) newCommandWithConfig(args ...string) *exec.Cmd {
 	cmd.Args = append(cmd.Args, args...)
 
 	return cmd
+}
+
+// command creates a docker CLI command that talks to the configured daemon.
+func (d *DockerDriver) command(args ...string) *exec.Cmd {
+	return dockerCommand(d.Executable, d.Env, args...)
 }

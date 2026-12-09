@@ -22,7 +22,10 @@ import (
 )
 
 type Communicator struct {
-	Executable    string
+	Executable string
+	// Env is the environment the docker commands run with, used to point
+	// them at a (remote) Docker daemon. nil inherits Packer's environment.
+	Env           []string
 	ContainerID   string
 	HostDir       string
 	ContainerDir  string
@@ -53,7 +56,7 @@ func (c *Communicator) Start(ctx context.Context, remote *packersdk.RemoteCmd) e
 			append([]string{"-u", c.Config.ExecUser}, dockerArgs[2:]...)...)
 	}
 
-	cmd := exec.Command(c.Executable, dockerArgs...)
+	cmd := c.command(dockerArgs...)
 
 	var (
 		stdin_w io.WriteCloser
@@ -118,7 +121,7 @@ func (c *Communicator) uploadFile(dst string, src io.Reader, fi *os.FileInfo) er
 	// command format: docker cp /path/to/infile containerid:/path/to/outfile
 	log.Printf("Copying to %s on container %s.", dst, c.ContainerID)
 
-	localCmd := exec.Command(c.Executable, "cp", "-",
+	localCmd := c.command("cp", "-",
 		fmt.Sprintf("%s:%s", c.ContainerID, filepath.Dir(dst)))
 
 	stderrP, err := localCmd.StderrPipe()
@@ -202,7 +205,7 @@ func (c *Communicator) UploadDir(dst string, src string, exclude []string) error
 	}
 
 	// Make the directory, then copy into it
-	localCmd := exec.Command(c.Executable, "cp", dockerSource, fmt.Sprintf("%s:%s", c.ContainerID, dst))
+	localCmd := c.command("cp", dockerSource, fmt.Sprintf("%s:%s", c.ContainerID, dst))
 
 	stderrP, err := localCmd.StderrPipe()
 	if err != nil {
@@ -233,7 +236,7 @@ func (c *Communicator) UploadDir(dst string, src string, exclude []string) error
 // cp to write to stdout, and then copy the stream to our destination io.Writer.
 func (c *Communicator) Download(src string, dst io.Writer) error {
 	log.Printf("Downloading file from container: %s:%s", c.ContainerID, src)
-	localCmd := exec.Command(c.Executable, "cp", fmt.Sprintf("%s:%s", c.ContainerID, src), "-")
+	localCmd := c.command("cp", fmt.Sprintf("%s:%s", c.ContainerID, src), "-")
 
 	pipe, err := localCmd.StdoutPipe()
 	if err != nil {
@@ -356,12 +359,17 @@ func (c *Communicator) fixDestinationOwner(destination string) error {
 	}
 
 	chownArgs := []string{
-		c.Executable, "exec", "--user", "root", c.ContainerID, "/bin/sh", "-c",
+		"exec", "--user", "root", c.ContainerID, "/bin/sh", "-c",
 		fmt.Sprintf("chown -R %s %s", owner, destination),
 	}
-	if output, err := exec.Command(chownArgs[0], chownArgs[1:]...).CombinedOutput(); err != nil {
+	if output, err := c.command(chownArgs...).CombinedOutput(); err != nil {
 		return fmt.Errorf("Failed to set owner of the uploaded file: %s, %s", err, output)
 	}
 
 	return nil
+}
+
+// command creates a docker CLI command that talks to the configured daemon.
+func (c *Communicator) command(args ...string) *exec.Cmd {
+	return dockerCommand(c.Executable, c.Env, args...)
 }

@@ -42,6 +42,7 @@ func (b *Builder) Prepare(raws ...interface{}) ([]string, []string, error) {
 func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook) (packersdk.Artifact, error) {
 	driver := &DockerDriver{
 		Executable: b.config.Executable,
+		Env:        b.config.dockerEnv(),
 		Ctx:        &b.config.ctx,
 		Ui:         ui,
 	}
@@ -80,8 +81,10 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 		&StepRun{},
 		&communicator.StepConnect{
 			Config:    &b.config.Comm,
-			Host:      commHost(b.config.Comm.Host()),
+			Host:      commHost(&b.config),
 			SSHConfig: b.config.Comm.SSHConfigFunc(),
+			SSHPort:   commPort(&b.config),
+			WinRMPort: commPort(&b.config),
 			CustomConnect: map[string]multistep.Step{
 				"docker":                 &StepConnectDocker{},
 				"dockerWindowsContainer": &StepConnectDocker{},
