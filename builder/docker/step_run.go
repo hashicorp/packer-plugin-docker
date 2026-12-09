@@ -42,8 +42,18 @@ func (s *StepRun) Run(ctx context.Context, state multistep.StateBag) multistep.S
 		runConfig.Volumes[host] = container
 	}
 
-	tempDir := state.Get("temp_dir").(string)
-	runConfig.Volumes[tempDir] = config.ContainerDir
+	runConfig.Publish = append(runConfig.Publish, config.PublishPorts...)
+	if publish := config.exposedCommunicatorPublish(); publish != "" {
+		runConfig.Publish = append(runConfig.Publish, publish)
+	}
+
+	// The temporary directory lives on the machine running Packer, so it can
+	// only be shared with a container run by a local daemon. With a remote
+	// daemon the communicators stream files instead.
+	if !config.isRemote() {
+		tempDir := state.Get("temp_dir").(string)
+		runConfig.Volumes[tempDir] = config.ContainerDir
+	}
 
 	driver := state.Get("driver").(Driver)
 	ui.Say("Starting docker container...")

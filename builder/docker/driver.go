@@ -86,6 +86,8 @@ type ContainerConfig struct {
 	CapDrop    []string
 	Volumes    map[string]string
 	TmpFs      []string
+	// Publish lists `docker run --publish` values.
+	Publish    []string
 	Privileged bool
 	Runtime    string
 	Platform   string

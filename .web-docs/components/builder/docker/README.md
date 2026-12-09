@@ -239,6 +239,52 @@ You must specify (only) one of `commit`, `discard`, or `export_path`.
   
   Defaults to "docker"
 
+- `docker_host` (string) - The address of the Docker daemon to run the build on, for example
+  `tcp://docker-host:2376`, `ssh://user@docker-host`,
+  `unix:///var/run/docker.sock` or `npipe:////./pipe/docker_engine`.
+  
+  It is passed to every docker command of the builder as `DOCKER_HOST`,
+  so the container is pulled, built, run, committed and exported by that
+  daemon while Packer and its provisioners keep running on the local
+  machine. This makes it possible, for example, to run Packer and Ansible
+  on Linux or WSL and build a Windows container on a Windows Docker host.
+  
+  When the daemon is remote (any scheme other than `unix://`, `npipe://`
+  and `fd://`), the local temporary directory is not bind-mounted into
+  the container, because it does not exist on the Docker host; files are
+  streamed through `docker cp` / `docker exec` instead. `volumes` always
+  refer to paths on the Docker host.
+  
+  Defaults to the `DOCKER_HOST` environment variable, or the local daemon.
+
+- `docker_tls_verify` (bool) - If true, verify the Docker daemon's TLS certificate (sets
+  `DOCKER_TLS_VERIFY=1` for the docker commands). Use it together with
+  `docker_cert_path` for a daemon listening on `tcp://`.
+
+- `docker_cert_path` (string) - The directory holding `ca.pem`, `cert.pem` and `key.pem` used to
+  connect to the Docker daemon over TLS (sets `DOCKER_CERT_PATH` for the
+  docker commands).
+
+- `publish_ports` ([]string) - An array of ports to publish from the build container, in any format
+  `docker run --publish` accepts. Example: `["5985:5985", "8080:80/tcp"]`.
+  Published ports are bound on the Docker host, which makes the
+  container reachable from outside it, e.g. when using a remote
+  `docker_host`.
+
+- `expose_communicator` (bool) - If true, publish the communicator port of the container (`ssh_port` or
+  `winrm_port`) on the Docker host and connect the `ssh` / `winrm`
+  communicator through it. The communicator host defaults to the host of
+  `docker_host` (or `127.0.0.1` for a local daemon) unless `ssh_host` /
+  `winrm_host` is set. Provisioners that connect on their own, such as
+  Ansible with `use_proxy = false`, get the same host and port.
+  
+  The image must run an SSH or WinRM server that listens on that port.
+  Only valid with the `ssh` and `winrm` communicators.
+
+- `exposed_communicator_port` (int) - The port on the Docker host that the communicator port is published
+  to when `expose_communicator` is true. Defaults to the communicator
+  port itself (`ssh_port` or `winrm_port`).
+
 - `exec_user` (string) - Username (UID) to run remote commands with. You can also set the group
   name/ID if you want: (UID or UID:GID). You may need this if you get
   permission errors trying to run the shell or other provisioners.
@@ -623,6 +669,71 @@ build {
   ]
 }
 ```
+
+## Using a remote Docker daemon
+
+By default the builder uses the Docker daemon of the machine running Packer.
+Set `docker_host` to run the container on another daemon instead, for example
+a Windows Docker host, while Packer and its provisioners keep running locally.
+This is useful when a provisioner only runs on Linux or WSL, like Ansible, but
+the image has to be built on a Windows kernel.
+
+`docker_host` accepts the same addresses as the `DOCKER_HOST` environment
+variable (`tcp://`, `ssh://`, `unix://`, `npipe://`). Use `docker_tls_verify`
+and `docker_cert_path` for a TLS protected `tcp://` endpoint.
+
+With a remote daemon the local temporary directory is not bind-mounted into
+the container. Linux containers keep using `docker cp`; Windows containers
+stream files through `docker exec` and PowerShell. Keep in mind that
+`volumes` refer to paths on the Docker host.
+
+Provisioners that connect to the machine on their own, like Ansible over
+WinRM, cannot reach the container through the Docker API. Use the `ssh` or
+`winrm` communicator with `expose_communicator = true`: the communicator port
+of the container is published on the Docker host, and the communicator (and
+the `Host` / `Port` given to provisioners) points at that host. Additional
+ports can be published with `publish_ports`. The image must run an SSH or
+WinRM server that listens on the communicator port, which `run_command` can
+start.
+
+**HCL2**
+
+```hcl
+source "docker" "windows" {
+  image             = "example.com/windows/servercore-winrm:ltsc2022"
+  windows_container = true
+  commit            = true
+
+  docker_host       = "tcp://windows-docker-host:2376"
+  docker_tls_verify = true
+  docker_cert_path  = "/home/packer/.docker/windows-docker-host"
+
+  communicator        = "winrm"
+  winrm_username      = "packer"
+  winrm_password      = "S3cr3t!"
+  expose_communicator = true
+}
+
+build {
+  sources = ["source.docker.windows"]
+
+  provisioner "ansible" {
+    playbook_file = "./playbook.yml"
+    use_proxy     = false
+    extra_arguments = [
+      "-e", "ansible_connection=winrm",
+      "-e", "ansible_winrm_transport=basic",
+      "-e", "ansible_winrm_server_cert_validation=ignore",
+    ]
+  }
+}
+```
+
+~> **Note:** `docker_host` only applies to this builder. The Docker
+post-processors (`docker-tag`, `docker-push`, ...) use the daemon from Packer's
+environment, so export `DOCKER_HOST` (and `DOCKER_TLS_VERIFY` /
+`DOCKER_CERT_PATH`) for the Packer run if they have to work with the image
+committed on the remote daemon.
 
 ## Amazon ECR Container Registry
 
